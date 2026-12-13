@@ -1,0 +1,195 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'dimasfathurrizal@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidBucket(data, bucketId) {
+      return data.keys().hasAll(['id', 'name', 'ownerId', 'visibility', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'name', 'ownerId', 'visibility', 'createdAt']) &&
+        data.id is string &&
+        data.id == bucketId &&
+        isValidId(data.id) &&
+        data.name is string &&
+        data.name.size() >= 3 &&
+        data.name.size() <= 63 &&
+        data.name.matches('^[a-z0-9][a-z0-9\\-]{1,61}[a-z0-9]$') &&
+        data.ownerId is string &&
+        data.ownerId == request.auth.uid &&
+        isValidId(data.ownerId) &&
+        data.visibility == 'public' &&
+        data.createdAt == request.time;
+    }
+
+    function isValidItem(data, itemId) {
+      return data.keys().hasAll([
+          'id', 'bucketId', 'parentId', 'type', 'name',
+          'size', 'mimeType', 'extension', 'chunkCount',
+          'ownerId', 'visibility', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'bucketId', 'parentId', 'type', 'name',
+          'size', 'mimeType', 'extension', 'chunkCount',
+          'ownerId', 'visibility', 'createdAt'
+        ]) &&
+        data.id is string &&
+        data.id == itemId &&
+        isValidId(data.id) &&
+        data.bucketId is string &&
+        isValidId(data.bucketId) &&
+        (data.parentId == null || (data.parentId is string && isValidId(data.parentId))) &&
+        data.type in ['folder', 'file'] &&
+        data.name is string &&
+        data.name.size() >= 1 &&
+        data.name.size() <= 150 &&
+        data.size is number &&
+        data.size >= 0 &&
+        data.size <= 5242880 &&
+        data.mimeType is string &&
+        data.mimeType.size() <= 150 &&
+        data.extension is string &&
+        data.extension.size() <= 16 &&
+        data.chunkCount is number &&
+        data.chunkCount >= 0 &&
+        data.chunkCount <= 25 &&
+        data.ownerId is string &&
+        data.ownerId == request.auth.uid &&
+        isValidId(data.ownerId) &&
+        data.visibility == 'public' &&
+        data.createdAt == request.time;
+    }
+
+    function isValidChunk(data) {
+      return data.keys().hasAll(['index', 'data', 'ownerId', 'visibility']) &&
+        data.keys().hasOnly(['index', 'data', 'ownerId', 'visibility']) &&
+        data.index is number &&
+        data.index >= 0 &&
+        data.index <= 24 &&
+        data.data is string &&
+        data.data.size() >= 1 &&
+        data.data.size() <= 400000 &&
+        data.ownerId is string &&
+        data.ownerId == request.auth.uid &&
+        isValidId(data.ownerId) &&
+        data.visibility == 'public';
+    }
+
+    function isValidSeedMeta(data) {
+      return data.keys().hasAll(['seeded', 'ownerId', 'visibility', 'seededAt']) &&
+        data.keys().hasOnly(['seeded', 'ownerId', 'visibility', 'seededAt']) &&
+        data.seeded is bool &&
+        data.ownerId is string &&
+        data.ownerId == request.auth.uid &&
+        isValidId(data.ownerId) &&
+        data.visibility == 'public' &&
+        data.seededAt == request.time;
+    }
+
+    match /buckets/{bucketId} {
+      allow get: if isValidId(bucketId) && (resource == null || existing().visibility == 'public');
+      allow list: if existing().visibility == 'public';
+      allow create: if isVerifiedUser() &&
+        isValidId(bucketId) &&
+        isValidBucket(incoming(), bucketId);
+      allow update: if false;
+      allow delete: if isVerifiedUser() &&
+        isValidId(bucketId) &&
+        (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /items/{itemId} {
+      allow get: if isValidId(itemId) && (resource == null || existing().visibility == 'public');
+      allow list: if existing().visibility == 'public';
+      allow create: if isVerifiedUser() &&
+        isValidId(itemId) &&
+        isValidItem(incoming(), itemId) &&
+        existsAfter(/databases/$(database)/documents/buckets/$(incoming().bucketId)) &&
+        (
+          getAfter(/databases/$(database)/documents/buckets/$(incoming().bucketId)).data.ownerId == request.auth.uid ||
+          isAdmin()
+        ) &&
+        (
+          incoming().parentId == null ||
+          (
+            existsAfter(/databases/$(database)/documents/items/$(incoming().parentId)) &&
+            getAfter(/databases/$(database)/documents/items/$(incoming().parentId)).data.bucketId == incoming().bucketId
+          )
+        );
+      allow update: if false;
+      allow delete: if isVerifiedUser() &&
+        isValidId(itemId) &&
+        (existing().ownerId == request.auth.uid || isAdmin());
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(itemId) &&
+          isValidId(chunkId) &&
+          (resource == null || existing().visibility == 'public');
+        allow list: if isValidId(itemId) && existing().visibility == 'public';
+        allow create: if isVerifiedUser() &&
+          isValidId(itemId) &&
+          isValidId(chunkId) &&
+          isValidChunk(incoming()) &&
+          existsAfter(/databases/$(database)/documents/items/$(itemId)) &&
+          (
+            getAfter(/databases/$(database)/documents/items/$(itemId)).data.ownerId == request.auth.uid ||
+            isAdmin()
+          );
+        allow update: if false;
+        allow delete: if isVerifiedUser() &&
+          isValidId(itemId) &&
+          isValidId(chunkId) &&
+          (existing().ownerId == request.auth.uid || isAdmin());
+      }
+    }
+
+    match /meta/{docId} {
+      allow get: if isValidId(docId) && (resource == null || existing().visibility == 'public');
+      allow list: if false;
+      allow create, update: if isVerifiedUser() &&
+        isValidId(docId) &&
+        isValidSeedMeta(incoming()) &&
+        (
+          !exists(/databases/$(database)/documents/meta/$(docId)) ||
+          existing().ownerId == request.auth.uid ||
+          isAdmin()
+        );
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /admins/{userId} {
+      allow get: if isVerifiedUser() && (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+      allow write: if false;
+    }
+  }
+}

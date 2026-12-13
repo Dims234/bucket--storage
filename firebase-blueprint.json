@@ -1,0 +1,219 @@
+{
+  "entities": {
+    "Bucket": {
+      "title": "Bucket",
+      "description": "Cloud storage bucket container for university document categories.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Document identifier for the bucket.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Lowercase bucket name with digits and hyphens.",
+          "minLength": 3,
+          "maxLength": 63,
+          "pattern": "^[a-z0-9][a-z0-9\\-]{1,61}[a-z0-9]$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the bucket creator.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Workspace visibility scope.",
+          "enum": ["public"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["id", "name", "ownerId", "visibility", "createdAt"]
+    },
+    "StorageItem": {
+      "title": "StorageItem",
+      "description": "Folder or file metadata stored inside a bucket.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Document identifier for the folder or file.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bucketId": {
+          "type": "string",
+          "description": "Parent bucket ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "parentId": {
+          "type": "string",
+          "description": "Parent folder ID or null when at bucket root.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "description": "Item kind.",
+          "enum": ["folder", "file"]
+        },
+        "name": {
+          "type": "string",
+          "description": "Folder or file display name.",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "size": {
+          "type": "number",
+          "description": "File size in bytes (0 for folders)."
+        },
+        "mimeType": {
+          "type": "string",
+          "description": "MIME type string.",
+          "maxLength": 150
+        },
+        "extension": {
+          "type": "string",
+          "description": "Lowercase file extension including leading dot.",
+          "maxLength": 16
+        },
+        "chunkCount": {
+          "type": "number",
+          "description": "Number of binary base64 chunks stored in the chunks subcollection."
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the item creator.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Workspace visibility scope.",
+          "enum": ["public"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "bucketId",
+        "parentId",
+        "type",
+        "name",
+        "size",
+        "mimeType",
+        "extension",
+        "chunkCount",
+        "ownerId",
+        "visibility",
+        "createdAt"
+      ]
+    },
+    "FileChunk": {
+      "title": "FileChunk",
+      "description": "Base64-encoded binary chunk belonging to a stored file item.",
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "number",
+          "description": "Zero-based chunk sequence index."
+        },
+        "data": {
+          "type": "string",
+          "description": "Base64 slice of file bytes.",
+          "maxLength": 400000
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the uploader.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Workspace visibility scope.",
+          "enum": ["public"]
+        }
+      },
+      "required": ["index", "data", "ownerId", "visibility"]
+    },
+    "SeedMeta": {
+      "title": "SeedMeta",
+      "description": "Tracks whether initial university seed buckets have been initialized.",
+      "type": "object",
+      "properties": {
+        "seeded": {
+          "type": "boolean",
+          "description": "True after default university structure has been seeded."
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID that initialized the seed.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Workspace visibility scope.",
+          "enum": ["public"]
+        },
+        "seededAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when seeded."
+        }
+      },
+      "required": ["seeded", "ownerId", "visibility", "seededAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Explicitly registered administrator document.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/buckets/{bucketId}": {
+      "schema": { "$ref": "#/entities/Bucket" },
+      "description": "Shared university cloud buckets synced across devices."
+    },
+    "/items/{itemId}": {
+      "schema": { "$ref": "#/entities/StorageItem" },
+      "description": "Folders and file metadata belonging to buckets."
+    },
+    "/items/{itemId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/FileChunk" },
+      "description": "Binary base64 chunks for uploaded files."
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/SeedMeta" },
+      "description": "Workspace seed sentinel metadata."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role directory."
+    }
+  }
+}

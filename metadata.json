@@ -1,0 +1,6 @@
+{
+  "name": "Bucket Storage",
+  "description": "Simulasi Cloud Bucket Storage untuk manajemen dokumen institusi pendidikan berbasis IndexedDB.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
